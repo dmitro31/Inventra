@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config"
 
 import { envValidationSchema } from "./env.validation.js";
 
+@Global()
 @Module({
     imports: [
         ConfigModule.forRoot({
