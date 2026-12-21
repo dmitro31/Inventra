@@ -122,6 +122,7 @@ export class AuthService {
         }
     }
 
+
     async refresh(refreshToken: string) {
         const storedHash = await this.prisma.authRefreshToken.findUnique({
             where: {
@@ -137,9 +138,10 @@ export class AuthService {
         }
 
         if (storedHash.usedAt !== null) {
-            await this.prisma.authSession.update({
+            await this.prisma.authSession.updateMany({
                 where: {
-                    id: storedHash.session.id
+                    id: storedHash.sessionId,
+                    revokedAt: null
                 },
                 data: {
                     revokedAt: new Date()
@@ -158,9 +160,80 @@ export class AuthService {
             throw new UnauthorizedException('Invalid refresh token')
         }
 
+        const newRefreshToken = this.tokenService.generateRefreshToken()
+        const newRefreshTokenHash = this.tokenService.hashRefreshToken(newRefreshToken)
 
+        const accessToken = await this.tokenService.generateAccessToken(storedHash.session.userId)
 
+        const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+
+        const result = await this.prisma.$transaction(async (tx) => {
+            const now = new Date()
+
+            const updateToken = await tx.authRefreshToken.updateMany({
+                where: {
+                    id: storedHash.id,
+                    usedAt: null,
+                    revokedAt: null,
+                    expiresAt: { gt: now }
+                },
+                data: {
+                    usedAt: now
+                }
+            })
+
+            if (updateToken.count === 0) {
+                return { rotated: false as const }
+            }
+
+            await tx.authRefreshToken.create({
+                data: {
+                    sessionId: storedHash.sessionId,
+                    tokenHash: newRefreshTokenHash,
+                    expiresAt
+                }
+            })
+
+            return {
+                rotated: true as const,
+                refreshToken: newRefreshToken,
+                accessToken
+            }
+        })
+
+        if (!result.rotated) {
+            const latestToken = await this.prisma.authRefreshToken.findUnique({
+                where: {
+                    id: storedHash.id
+                },
+                select: {
+                    usedAt: true
+                }
+            })
+
+            if (latestToken && latestToken.usedAt !== null) {
+                await this.prisma.authSession.updateMany({
+                    where: {
+                        id: storedHash.sessionId,
+                        revokedAt: null
+                    },
+                    data: {
+                        revokedAt: new Date()
+                    }
+                })
+
+                throw new UnauthorizedException('Refresh token reuse detected')
+            }
+
+            throw new UnauthorizedException('Invalid refresh token')
+        }
+
+        return {
+            refreshToken: result.refreshToken,
+            accessToken: result.accessToken
+        }
     }
+
     async logout(refreshToken: string) {
         const refreshTokenHash = this.tokenService.hashRefreshToken(refreshToken)
 
