@@ -1,6 +1,7 @@
 import { PrismaService } from "../../core/database/prisma.service.js";
 import { CreateOrganizationDto } from "./dto/create-organization.dto.js";
 import { Injectable, NotFoundException } from "@nestjs/common";
+import assignSystemRolePermissions from "../../common/permissions/assign-system-role-permissions.js";
 
 @Injectable()
 export class OrganizationService {
@@ -17,12 +18,9 @@ export class OrganizationService {
                 id: true
             }
         })
-
         if (!user) {
             throw new NotFoundException('user not found')
         }
-
-
         const organization = await this.prisma.$transaction(async (tx) => {
 
             const organization = await tx.organization.create({
@@ -31,7 +29,6 @@ export class OrganizationService {
 
                 }
             })
-
             const ownerRole = await tx.role.create({
                 data: {
                     organizationId: organization.id,
@@ -41,7 +38,7 @@ export class OrganizationService {
                 }
             })
 
-            await tx.role.create({
+          const adminRole =  await tx.role.create({
                 data: {
                     organizationId: organization.id,
                     name: 'Admin',
@@ -59,6 +56,8 @@ export class OrganizationService {
                 }
 
             })
+
+           await assignSystemRolePermissions(tx , ownerRole.id, adminRole.id)
 
 
             return organization
@@ -84,10 +83,10 @@ export class OrganizationService {
         })
 
         return organizationAll
-        
+
     }
 
-    async findUniqueOrganization(organizationId: string , userId: string) {
+    async findUniqueOrganization(organizationId: string, userId: string) {
         const organization = await this.prisma.organization.findFirst({
             where: {
                 id: organizationId,
@@ -102,9 +101,9 @@ export class OrganizationService {
         return organization
     }
 
-    async updateName(organizationId: string , name: string , userId: string) {
-      const organization  =  await this.prisma.organization.findFirst({
-                 where: {
+    async updateName(organizationId: string, name: string, userId: string) {
+        const organization = await this.prisma.organization.findFirst({
+            where: {
                 id: organizationId,
                 organizationMembers: {
                     some: {
@@ -114,15 +113,15 @@ export class OrganizationService {
             }
         })
 
-        if(!organization ) {
-            throw new NotFoundException('user not found')
+        if (!organization) {
+            throw new NotFoundException('Organization  not found')
         }
 
 
         const update = await this.prisma.organization.update({
             where: {
                 id: organizationId
-            }, 
+            },
             data: {
                 name
             }
