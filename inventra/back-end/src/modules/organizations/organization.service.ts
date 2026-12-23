@@ -1,6 +1,6 @@
 import { PrismaService } from "../../core/database/prisma.service.js";
 import { CreateOrganizationDto } from "./dto/create-organization.dto.js";
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import assignSystemRolePermissions from "../../common/permissions/assign-system-role-permissions.js";
 
 @Injectable()
@@ -38,7 +38,7 @@ export class OrganizationService {
                 }
             })
 
-          const adminRole =  await tx.role.create({
+            const adminRole = await tx.role.create({
                 data: {
                     organizationId: organization.id,
                     name: 'Admin',
@@ -57,7 +57,7 @@ export class OrganizationService {
 
             })
 
-           await assignSystemRolePermissions(tx , ownerRole.id, adminRole.id)
+            await assignSystemRolePermissions(tx, ownerRole.id, adminRole.id)
 
 
             return organization
@@ -102,26 +102,47 @@ export class OrganizationService {
     }
 
     async updateName(organizationId: string, name: string, userId: string) {
-        const organization = await this.prisma.organization.findFirst({
+        const member = await this.prisma.organizationMember.findFirst({
             where: {
-                id: organizationId,
-                organizationMembers: {
-                    some: {
-                        userId: userId
+                userId: userId,
+                organizationId: organizationId,
+
+            },
+            include: {
+                role: {
+                    include: {
+                        permissions: {
+                            include: {
+                                permission: {
+                                    select: {
+                                        code: true
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         })
 
-        if (!organization) {
-            throw new NotFoundException('Organization  not found')
+        if (!member) {
+            throw new NotFoundException('Organization membership not found')
+        }
+
+        const userPermissions = member.role.permissions.map(
+            item => item.permission.code
+        )
+
+        if (!userPermissions.includes('organizations.update')) {
+            throw new ForbiddenException('Insufficient permissions');
         }
 
 
         const update = await this.prisma.organization.update({
             where: {
-                id: organizationId
+                id: organizationId,
             },
+
             data: {
                 name
             }

@@ -7,7 +7,7 @@ import type { FastifyReply } from "fastify/types/reply.js"
 import { UpdateOrganizationDto } from "./dto/update-organization.js"
 
 @UseGuards(JwtAuthGuard)
-@Controller('organizations/')
+@Controller('organizations')
 export class OrganizationController {
     constructor(
         private readonly organizationService: OrganizationService
@@ -32,7 +32,7 @@ export class OrganizationController {
         return this.organizationService.findAll(user)
     }
 
-    @Get(':organizationId')
+    @Get('/:organizationId')
     find(
         @Param('organizationId') organizationId: string,
         @Req() req: FastifyRequest
@@ -40,7 +40,7 @@ export class OrganizationController {
         return this.organizationService.findUniqueOrganization(organizationId , req.user.userId )
     }
 
-    @Patch(':organizationId')
+    @Patch('/:organizationId')
     update(
         @Param('organizationId') organizationId: string,
         @Req() req: FastifyRequest,
